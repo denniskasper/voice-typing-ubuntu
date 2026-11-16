@@ -4,7 +4,7 @@ Hold a key, speak, release — text appears at your cursor. Uses [VoxType](https
 
 ## Prerequisites
 
-- Ubuntu (tested on 24.04)
+- Ubuntu (tested on 24.04 and 26.04)
 - A working microphone
 - `curl` installed (`sudo apt install curl`)
 - systemd user sessions enabled (default on Ubuntu desktop)
@@ -62,11 +62,12 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Download the latest `.deb` from https://github.com/peteonrails/voxtype/releases
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (this guide was last tested with 1.2.2):
 
 ```bash
+VERSION=1.2.2
 curl -L -o /tmp/voxtype_latest.deb \
-  https://github.com/peteonrails/voxtype/releases/download/v0.6.2/voxtype_0.6.2-1_amd64.deb
+  "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 sudo apt install /tmp/voxtype_latest.deb
 ```
 
@@ -121,6 +122,7 @@ EOF
 cat > ~/.config/systemd/user/voxtype.service << 'EOF'
 [Unit]
 Description=VoxType voice typing
+Wants=ydotool.service
 After=ydotool.service
 
 [Service]
@@ -148,22 +150,20 @@ After reboot:
 systemctl --user status ydotool
 systemctl --user status voxtype
 ydotool type "hello world"
+voxtype setup check
 ```
 
-Both services should show `active (running)`. The `ydotool type` command should type "hello world" at your cursor.
+Both services should show `active (running)`. The `ydotool type` command should type "hello world" at your cursor. `voxtype setup check` verifies groups, the output chain, the model and the daemon in one go and should end with `All checks passed!`.
 
 ### 9. Enable GPU acceleration (recommended)
 
-See [Performance Optimization](#performance-optimization) below. This significantly speeds up transcription.
-
-```bash
-sudo voxtype setup gpu --enable
-systemctl --user restart voxtype
-```
+This significantly speeds up transcription. See [GPU acceleration](#gpu-acceleration-vulkan--recommended) under Performance Optimization for the commands.
 
 ## Usage
 
 **Hold Right Alt** to record, **release** to transcribe. Text appears at your cursor position in any application.
+
+While you record, VoxType (1.2+) shows a small on-screen display with a live waveform. GNOME does not support Wayland layer-shell, so on Ubuntu it appears as an ordinary window that GNOME positions itself rather than a pinned overlay; it does not take focus, so typing still lands at your cursor.
 
 ### Changing the hotkey
 
@@ -174,6 +174,8 @@ key = "SCROLLLOCK"   # or "PAUSE", "F13", etc.
 ```
 
 Use `evtest` to find key names for your keyboard (`sudo apt install evtest`).
+
+> **Note:** On many non-US layouts Right Alt is AltGr, which you need for characters like `@` and `€`. Pick a different key (e.g. `SCROLLLOCK` or `PAUSE`) if that applies to you.
 
 ### Restarting services
 
@@ -207,8 +209,8 @@ journalctl --user -u voxtype -n 15 --no-pager | grep -i vulkan
 Tested and was slower than Whisper + Vulkan on this hardware (Intel i7-1370P, Iris Xe). To try it anyway:
 
 ```bash
-voxtype setup parakeet --enable    # enable
-voxtype setup parakeet --disable   # revert to Whisper
+voxtype setup onnx --enable    # enable
+voxtype setup onnx --disable   # revert to Whisper
 systemctl --user restart voxtype
 ```
 
@@ -237,8 +239,8 @@ systemctl --user restart voxtype
 | `ydotool type` does nothing              | Check `systemctl --user status ydotool` — the daemon must be running                                                                   |
 | Permission denied on `/dev/uinput`       | Verify you're in the `input` group: `groups $USER`. Log out and back in after `usermod`.                                               |
 | VoxType not typing (but transcribing)    | ydotoold may not be running. Check with `systemctl --user status ydotool`                                                              |
-| Wrong microphone                         | Change `device` in `config.toml` or use `arecord -l` to list devices                                                                   |
-| Transcription quality is poor            | Try `model = "small.en"` or `model = "medium.en"` in config (larger = slower but more accurate)                                        |
+| Wrong microphone                         | Change `device` in `config.toml`; list device names with `pactl list sources short`                                                    |
+| Transcription quality is poor            | Try a larger model: `model = "medium.en"` or `model = "large-v3-turbo"` (slower but more accurate)                                     |
 | GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
 
 ## Updating VoxType
@@ -247,11 +249,11 @@ systemctl --user restart voxtype
 # Check current version
 voxtype --version
 
-# Download the latest .deb from GitHub releases
-# Replace the version number with the latest from:
+# Set VERSION to the latest release from:
 # https://github.com/peteonrails/voxtype/releases
+VERSION=1.2.2
 curl -L -o /tmp/voxtype_latest.deb \
-  https://github.com/peteonrails/voxtype/releases/download/v0.6.2/voxtype_0.6.2-1_amd64.deb
+  "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 
 # Stop, upgrade, restart
 systemctl --user stop voxtype
@@ -281,4 +283,8 @@ sudo rm /usr/local/bin/ydotool /usr/local/bin/ydotoold
 sudo rm /etc/udev/rules.d/80-uinput.rules
 rm -rf ~/.config/voxtype
 rm -rf ~/.local/share/voxtype
+
+# Optional: leave the groups added during setup (skip if other tools need them)
+sudo gpasswd -d $USER input
+sudo gpasswd -d $USER render
 ```
