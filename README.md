@@ -75,7 +75,7 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.2.2; for 1.4.0 only this config and transcription were checked). The 1.4.0 package is a ~530 MB download and uses ~1.1 GB on disk.
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (last tested with 1.4.0, as an upgrade from 1.2.2 on Ubuntu 26.04). The 1.4.0 package is a ~530 MB download and uses ~1.1 GB on disk.
 
 ```bash
 VERSION=1.4.0
