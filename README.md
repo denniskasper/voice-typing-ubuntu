@@ -75,10 +75,10 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (last tested with 1.4.0, as an upgrade from 1.2.2 on Ubuntu 26.04). The 1.4.0 package is a ~530 MB download and uses ~1.1 GB on disk.
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.4.0 on Ubuntu 26.04; for 1.4.1 only this config, transcription and the on-screen display were checked). The package is a ~530 MB download and uses ~1.1 GB on disk.
 
 ```bash
-VERSION=1.4.0
+VERSION=1.4.1
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 sudo apt install /tmp/voxtype_latest.deb
@@ -152,7 +152,7 @@ systemctl --user daemon-reload
 systemctl --user enable voxtype
 ```
 
-The service has to start with the graphical session, not with `default.target`. Otherwise VoxType can start before the display is available and then runs without its on-screen display.
+The service has to start with the graphical session, not with `default.target`. Otherwise VoxType can start before the display is available and then runs without access to it, which it needs for the clipboard fallback and the on-screen display.
 
 ### 8. Reboot and verify
 
@@ -179,7 +179,12 @@ This speeds up transcription. See [GPU acceleration](#gpu-acceleration-vulkan--r
 
 **Hold Right Alt** to record, **release** to transcribe. Text appears at your cursor position in any application.
 
-While you record, VoxType (1.2+) shows a small on-screen display with a live waveform. GNOME does not support Wayland layer-shell, so on Ubuntu it appears as an ordinary window that GNOME positions itself rather than a pinned overlay; it does not take focus, so typing still lands at your cursor.
+**Recording indicator:** Since 1.4.1, VoxType no longer shows its on-screen display on GNOME, Ubuntu's default desktop. GNOME does not support Wayland layer-shell, and the ordinary window used before could take keyboard focus and swallow the first characters. To hear when recording starts and stops instead, add this to the config and restart VoxType:
+
+```toml
+[audio.feedback]
+enabled = true
+```
 
 ### Changing the hotkey
 
@@ -239,7 +244,7 @@ voxtype info accel
 # Should show: State: gpu, Backend: vulkan
 ```
 
-**Changed in 1.4.0:** VoxType has a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. Compared with 1.2.2 on the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), it was about 20–30% slower on the GPU, but more than twice as fast on the CPU (~3.6s instead of ~7.8s). To go back to the previous engine, add this line to the existing `[whisper]` section of the config and restart VoxType:
+**Changed in 1.4.0:** VoxType has a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. Compared with 1.2.2 on the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), it was about 20–30% slower on the GPU, but more than twice as fast on the CPU (~3.6s instead of ~7.8s) under sustained load. 1.4.1 performs the same as 1.4.0. On a cool laptop, CPU and GPU were about equally fast (~1.6s); the GPU pulls ahead once the CPU heats up. To go back to the previous engine, add this line to the existing `[whisper]` section of the config and restart VoxType:
 
 ```toml
 runtime = "legacy"   # undocumented option, may disappear
@@ -286,7 +291,9 @@ systemctl --user restart voxtype
 | Transcription quality is poor            | Try `model = "medium.en"` or `model = "large-v3-turbo"` in config (larger = slower but more accurate)                                  |
 | GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
-| No on-screen display, log shows `OSD frontend: none` | VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
+| No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
+| Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster, but see the next row. |
+| Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
 ## Updating VoxType
 
@@ -298,7 +305,7 @@ voxtype --version
 
 # Set VERSION to the latest release from:
 # https://github.com/peteonrails/voxtype/releases
-VERSION=1.4.0
+VERSION=1.4.1
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 
