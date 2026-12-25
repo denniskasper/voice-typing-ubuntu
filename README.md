@@ -11,13 +11,24 @@ Hold a key, speak, release — text appears at your cursor. Uses [VoxType](https
 
 ## Setup
 
-### 1. Install ydotool (prebuilt binaries)
+### 1. Install ydotool
+
+**Ubuntu 26.04 or later:** the packaged version is current and includes the udev rule and the user service:
 
 ```bash
-sudo curl -L -o /usr/local/bin/ydotool \
+sudo apt install ydotool
+systemctl --user enable ydotool
+```
+
+Then run only the `usermod` command from step 2 and skip step 3.
+
+**Ubuntu 24.04:** the packaged version (0.1.8) is too old, so use the prebuilt binaries:
+
+```bash
+sudo curl -fL -o /usr/local/bin/ydotool \
   https://github.com/ReimuNotMoe/ydotool/releases/download/v1.0.4/ydotool-release-ubuntu-latest
 
-sudo curl -L -o /usr/local/bin/ydotoold \
+sudo curl -fL -o /usr/local/bin/ydotoold \
   https://github.com/ReimuNotMoe/ydotool/releases/download/v1.0.4/ydotoold-release-ubuntu-latest
 
 sudo chmod +x /usr/local/bin/ydotool /usr/local/bin/ydotoold
@@ -26,8 +37,8 @@ sudo chmod +x /usr/local/bin/ydotool /usr/local/bin/ydotoold
 ### 2. Configure uinput permissions
 
 ```bash
-# Add yourself to the input group
-sudo usermod -aG input $USER
+# Add yourself to the input group (hotkey and typing access) and render group (GPU access, see step 9)
+sudo usermod -aG input,render $USER
 
 # Create udev rule for uinput access
 sudo tee /etc/udev/rules.d/80-uinput.rules << 'EOF'
@@ -38,6 +49,8 @@ EOF
 sudo udevadm control --reload-rules
 sudo udevadm trigger /dev/uinput
 ```
+
+> **Security note:** Members of the `input` group can read every keystroke, and so can any program they run. VoxType needs this for its hold-to-talk hotkey. To avoid it, see [Toggle mode without the `input` group](#toggle-mode-without-the-input-group).
 
 ### 3. Create ydotool user service
 
@@ -62,11 +75,11 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (this guide was last tested with 1.2.2):
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.2.2; for 1.4.0 only this config and transcription were checked). The 1.4.0 package is a ~530 MB download and uses ~1.1 GB on disk.
 
 ```bash
-VERSION=1.2.2
-curl -L -o /tmp/voxtype_latest.deb \
+VERSION=1.4.0
+curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 sudo apt install /tmp/voxtype_latest.deb
 ```
@@ -122,8 +135,9 @@ EOF
 cat > ~/.config/systemd/user/voxtype.service << 'EOF'
 [Unit]
 Description=VoxType voice typing
+PartOf=graphical-session.target
 Wants=ydotool.service
-After=ydotool.service
+After=graphical-session.target ydotool.service
 
 [Service]
 ExecStart=/usr/bin/voxtype
@@ -131,12 +145,14 @@ Restart=always
 RestartSec=3
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 EOF
 
 systemctl --user daemon-reload
 systemctl --user enable voxtype
 ```
+
+The service has to start with the graphical session, not with `default.target`. Otherwise VoxType can start before the display is available and then runs without its on-screen display.
 
 ### 8. Reboot and verify
 
@@ -157,7 +173,7 @@ Both services should show `active (running)`. The `ydotool type` command should 
 
 ### 9. Enable GPU acceleration (recommended)
 
-This significantly speeds up transcription. See [GPU acceleration](#gpu-acceleration-vulkan--recommended) under Performance Optimization for the commands.
+This speeds up transcription. See [GPU acceleration](#gpu-acceleration-vulkan--recommended) under Performance Optimization for the commands.
 
 ## Usage
 
@@ -177,6 +193,25 @@ Use `evtest` to find key names for your keyboard (`sudo apt install evtest`).
 
 > **Note:** On many non-US layouts Right Alt is AltGr, which you need for characters like `@` and `€`. Pick a different key (e.g. `SCROLLLOCK` or `PAUSE`) if that applies to you.
 
+### Toggle mode without the `input` group
+
+GNOME can trigger VoxType itself, so VoxType does not have to read your keyboard. The trade-off is that you press once to start and once to stop instead of holding a key.
+
+1. Set `enabled = false` under `[hotkey]` in `~/.config/voxtype/config.toml` and restart VoxType.
+2. In **Settings > Keyboard > Keyboard Shortcuts > Custom Shortcuts**, add a shortcut that runs `voxtype record toggle`.
+3. ydotool still needs `/dev/uinput`. Give it a dedicated group and leave `input`:
+
+```bash
+sudo groupadd -f uinput
+echo 'KERNEL=="uinput", GROUP="uinput", MODE="0660", OPTIONS+="static_node=uinput"' \
+  | sudo tee /etc/udev/rules.d/99-voxtype-uinput.rules
+sudo usermod -aG uinput $USER
+sudo gpasswd -d $USER input
+sudo reboot
+```
+
+These steps follow the VoxType manual and have not been tested as part of this guide.
+
 ### Restarting services
 
 ```bash
@@ -188,7 +223,7 @@ systemctl --user restart ydotool
 
 ### GPU acceleration (Vulkan) — recommended
 
-Enables the Intel Iris Xe GPU for inference. This made the biggest difference — transcription dropped from ~3.4s to ~1.0s for the same audio on `small.en`.
+Runs inference on the GPU via Vulkan (tested on an Intel Iris Xe iGPU). This made the biggest difference — transcription dropped from ~3.4s to ~1.0s for the same audio on `small.en`.
 
 ```bash
 sudo voxtype setup gpu --enable
@@ -200,8 +235,14 @@ Requires `mesa-vulkan-drivers` and `libvulkan1` (pre-installed on Ubuntu 24.04).
 Verify it's active:
 
 ```bash
-journalctl --user -u voxtype -n 15 --no-pager | grep -i vulkan
-# Should show: whisper_backend_init_gpu: using Vulkan0 backend
+voxtype info accel
+# Should show: State: gpu, Backend: vulkan
+```
+
+**Changed in 1.4.0:** VoxType has a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. Compared with 1.2.2 on the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), it was about 20–30% slower on the GPU, but more than twice as fast on the CPU (~3.6s instead of ~7.8s). To go back to the previous engine, add this line to the existing `[whisper]` section of the config and restart VoxType:
+
+```toml
+runtime = "legacy"   # undocumented option, may disappear
 ```
 
 ### Parakeet engine — not recommended
@@ -209,21 +250,23 @@ journalctl --user -u voxtype -n 15 --no-pager | grep -i vulkan
 Tested and was slower than Whisper + Vulkan on this hardware (Intel i7-1370P, Iris Xe). To try it anyway:
 
 ```bash
-voxtype setup onnx --enable    # enable
-voxtype setup onnx --disable   # revert to Whisper
+sudo voxtype setup onnx --enable    # enable
+sudo voxtype setup onnx --disable   # revert to Whisper
 systemctl --user restart voxtype
 ```
 
 ### Whisper model trade-offs
 
-Tested on Intel i7-1370P with Vulkan GPU acceleration:
+Timings measured on an Intel i7-1370P with an older VoxType version (only `small.en` was timed; other rows are general guidance):
 
-| Model        | Size        | Memory      | Speed (CPU) | Speed (Vulkan) | Accuracy             |
-| ------------ | ----------- | ----------- | ----------- | -------------- | -------------------- |
-| tiny.en      | ~75 MB      | Low         | Fastest     | —              | Lower                |
-| base.en      | ~142 MB     | Low         | Fast        | —              | Good                 |
-| **small.en** | **~466 MB** | **~480 MB** | **~3.4s**   | **~1.0s**      | **Better (current)** |
-| medium.en    | ~1.5 GB     | High        | Slow        | —              | High                 |
+| Model          | Size        | Memory      | Speed (CPU) | Speed (Vulkan) | Accuracy               |
+| -------------- | ----------- | ----------- | ----------- | -------------- | ---------------------- |
+| tiny.en        | ~75 MB      | Low         | Fastest     | —              | Lower                  |
+| base.en        | ~142 MB     | Low         | Fast        | —              | Good                   |
+| **small.en**   | **~466 MB** | **~480 MB** | **~3.4s**   | **~1.0s**      | **Better (current)**   |
+| medium.en      | ~1.5 GB     | High        | Slow        | —              | High                   |
+| large-v3-turbo | ~1.6 GB     | High        | Slow        | —              | High (multilingual)    |
+| large-v3       | ~3.1 GB     | Very high   | Slowest     | —              | Highest (multilingual) |
 
 Change model in `~/.config/voxtype/config.toml` and download with:
 
@@ -239,11 +282,15 @@ systemctl --user restart voxtype
 | `ydotool type` does nothing              | Check `systemctl --user status ydotool` — the daemon must be running                                                                   |
 | Permission denied on `/dev/uinput`       | Verify you're in the `input` group: `groups $USER`. Log out and back in after `usermod`.                                               |
 | VoxType not typing (but transcribing)    | ydotoold may not be running. Check with `systemctl --user status ydotool`                                                              |
-| Wrong microphone                         | Change `device` in `config.toml`; list device names with `pactl list sources short`                                                    |
-| Transcription quality is poor            | Try a larger model: `model = "medium.en"` or `model = "large-v3-turbo"` (slower but more accurate)                                     |
+| Wrong microphone                         | List sources with `pactl list sources short` and set `device` in `config.toml` to the source name                                     |
+| Transcription quality is poor            | Try `model = "medium.en"` or `model = "large-v3-turbo"` in config (larger = slower but more accurate)                                  |
 | GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
+| Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
+| No on-screen display, log shows `OSD frontend: none` | VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
 
 ## Updating VoxType
+
+> **Privacy:** Versions before 1.3.0 write the text you dictate to the systemd journal. Upgrading stops this but does not remove existing entries. Journal entries cannot be deleted per service; `sudo journalctl --rotate && sudo journalctl --vacuum-time=1s` clears the archived logs of the **whole system**.
 
 ```bash
 # Check current version
@@ -251,8 +298,8 @@ voxtype --version
 
 # Set VERSION to the latest release from:
 # https://github.com/peteonrails/voxtype/releases
-VERSION=1.2.2
-curl -L -o /tmp/voxtype_latest.deb \
+VERSION=1.4.0
+curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 
 # Stop, upgrade, restart
@@ -277,14 +324,19 @@ Your config (`~/.config/voxtype/config.toml`) and downloaded models (`~/.local/s
 
 ```bash
 systemctl --user disable --now voxtype ydotool
-rm ~/.config/systemd/user/voxtype.service ~/.config/systemd/user/ydotool.service
+rm -f ~/.config/systemd/user/voxtype.service ~/.config/systemd/user/ydotool.service
+systemctl --user daemon-reload
 sudo apt remove voxtype
-sudo rm /usr/local/bin/ydotool /usr/local/bin/ydotoold
-sudo rm /etc/udev/rules.d/80-uinput.rules
+sudo rm -f /usr/local/bin/ydotool /usr/local/bin/ydotoold
+sudo rm -f /etc/udev/rules.d/80-uinput.rules
+sudo apt remove ydotool   # only if installed with apt (Ubuntu 26.04)
+sudo udevadm control --reload-rules
 rm -rf ~/.config/voxtype
 rm -rf ~/.local/share/voxtype
 
-# Optional: leave the groups added during setup (skip if other tools need them)
+# Optional: leave the groups added during setup. Membership in `input` lets any
+# process you run read all keyboard input. Skip a group if something else needs it.
+# Takes effect after you log out.
 sudo gpasswd -d $USER input
 sudo gpasswd -d $USER render
 ```
