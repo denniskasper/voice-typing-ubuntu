@@ -250,13 +250,25 @@ voxtype info accel
 runtime = "legacy"   # undocumented option, may disappear
 ```
 
-### Parakeet engine — not recommended
+### Parakeet Ultra — faster and more accurate
 
-Tested and was slower than Whisper + Vulkan on this hardware (Intel i7-1370P, Iris Xe). To try it anyway:
+Since 1.4.0, Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe with VoxType 1.4.1 it clearly beat Whisper:
+
+| Model                      | Download | 4.8 s clip | 11 s clip | Word errors |
+| -------------------------- | -------- | ---------- | --------- | ----------- |
+| **Parakeet Ultra (Q8_0)**  | ~740 MB  | ~0.14s     | ~0.26s    | 3.4%        |
+| Whisper `small.en`         | ~466 MB  | ~1.5s      | ~1.6s     | 7.3%        |
+| Whisper `large-v3-turbo`   | ~1.6 GB  | —          | ~12s      | — (invented words, failed on one clip) |
+
+Word errors come from only 15 short clips of read English (LibriSpeech), so treat them as a rough guide. Parakeet Ultra detects the language automatically and supports 25 European languages, including English and German.
 
 ```bash
-sudo voxtype setup onnx --enable    # enable
-sudo voxtype setup onnx --disable   # revert to Whisper
+# Download and switch to Parakeet Ultra
+voxtype setup --download --model parakeet-ultra-Q8_0.gguf --activate
+systemctl --user restart voxtype
+
+# Switch back to Whisper
+voxtype config set engine whisper
 systemctl --user restart voxtype
 ```
 
@@ -288,11 +300,12 @@ systemctl --user restart voxtype
 | Permission denied on `/dev/uinput`       | Verify you're in the `input` group: `groups $USER`. Log out and back in after `usermod`.                                               |
 | VoxType not typing (but transcribing)    | ydotoold may not be running. Check with `systemctl --user status ydotool`                                                              |
 | Wrong microphone                         | List sources with `pactl list sources short` and set `device` in `config.toml` to the source name                                     |
-| Transcription quality is poor            | Try `model = "medium.en"` or `model = "large-v3-turbo"` in config (larger = slower but more accurate)                                  |
+| Transcription quality is poor            | Try [Parakeet Ultra](#parakeet-ultra--faster-and-more-accurate), or `model = "medium.en"` for a larger Whisper model (slower) |
 | GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
-| Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster, but see the next row. |
+| Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
+| No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
 | Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
 ## Updating VoxType
