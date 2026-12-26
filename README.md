@@ -257,7 +257,7 @@ Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe with Vo
 | Model                      | Download | 4.8 s clip | 11 s clip | Word errors |
 | -------------------------- | -------- | ---------- | --------- | ----------- |
 | **Parakeet Ultra (Q8_0), `legacy` engine** | ~740 MB | — | ~0.6s | 3.9% |
-| Parakeet Ultra (Q8_0), new engine | ~740 MB | ~0.14s  | ~0.26s    | 3.4%, but drops short clips |
+| Parakeet Ultra (Q8_0), new engine | ~740 MB | ~0.14s  | ~0.26s    | 3.4%, but drops short clips on Intel Iris Xe |
 | Whisper `small.en`         | ~466 MB  | ~1.5s      | ~1.6s     | 7.3%        |
 | Whisper `large-v3-turbo`   | ~1.6 GB  | —          | ~12s      | — (invented words, failed on one clip) |
 
@@ -274,7 +274,7 @@ voxtype config set engine whisper
 systemctl --user restart voxtype
 ```
 
-**Why `runtime = "legacy"`:** in VoxType 1.4.1, the new engine returns nothing for Parakeet recordings of about 1.2 seconds or less, so short dictations silently disappear. The older engine handles them correctly. The option is undocumented and may disappear once this is fixed.
+**Why `runtime = "legacy"`:** in VoxType 1.4.1, the new engine returns nothing for Parakeet recordings under about 1.3 seconds on the Intel Iris Xe GPU, so short dictations silently disappear. The older engine handles them correctly on the same GPU. Other GPUs have not been tested; the new engine works correctly on the CPU. The bug is reported as [peteonrails/voxtype#1275](https://github.com/peteonrails/voxtype/issues/1275). Once it is fixed, remove the line to get the faster engine back. The option is undocumented and may disappear in a later version.
 
 ### Whisper model trade-offs
 
@@ -309,7 +309,7 @@ systemctl --user restart voxtype
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
 | Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
-| Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on the new engine. Set `runtime = "legacy"` as shown in [Parakeet Ultra](#parakeet-ultra--faster-and-more-accurate). |
+| Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on the new engine with an Intel GPU ([#1275](https://github.com/peteonrails/voxtype/issues/1275)). Set `runtime = "legacy"` as shown in [Parakeet Ultra](#parakeet-ultra--faster-and-more-accurate). |
 | No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
 | Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
