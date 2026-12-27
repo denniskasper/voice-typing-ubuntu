@@ -244,7 +244,7 @@ voxtype info accel
 # Should show: State: gpu, Backend: vulkan
 ```
 
-**Whisper is slower on Intel Iris Xe since 1.4.2:** VoxType 1.4.0 introduced a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. A [fix for Intel GPUs](https://github.com/peteonrails/voxasr/issues/1) in 1.4.2 made Whisper on this engine about half as fast. On the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), 1.4.3 takes ~5s, compared with ~2.4s on 1.4.1 and ~1.9s with the previous engine. If you use Whisper on an Intel GPU, switch to the previous engine: add this line to the existing `[whisper]` section of the config and restart VoxType. Only the Iris Xe has been tested.
+**Whisper is slower on Intel Iris Xe since 1.4.2:** VoxType 1.4.0 introduced a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. A [fix for Intel GPUs](https://github.com/peteonrails/voxasr/issues/1) in 1.4.2 made Whisper on this engine about half as fast. On the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), 1.4.3 takes ~5s, compared with ~2.4s on 1.4.1 and ~1.9s with the previous engine. If you use Whisper on an Intel GPU, switch to the previous engine: add this line to the existing `[whisper]` section of the config and restart VoxType. Only the Iris Xe has been tested. The slowdown is reported as [peteonrails/voxasr#2](https://github.com/peteonrails/voxasr/issues/2); once it is fixed, remove the line again.
 
 ```toml
 runtime = "legacy"   # undocumented option, may disappear
@@ -308,7 +308,7 @@ systemctl --user restart voxtype
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
 | Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
 | Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on Intel GPUs in 1.4.0 and 1.4.1, [fixed in 1.4.2](https://github.com/peteonrails/voxasr/issues/1). [Update VoxType](#updating-voxtype). |
-| Whisper became slower after updating to 1.4.2 or later | Seen on an Intel Iris Xe GPU. Set `runtime = "legacy"` under `[whisper]`, see [GPU acceleration](#gpu-acceleration-vulkan--recommended). |
+| Whisper became slower after updating to 1.4.2 or later | Seen on an Intel Iris Xe GPU ([voxasr#2](https://github.com/peteonrails/voxasr/issues/2)). Set `runtime = "legacy"` under `[whisper]`, see [GPU acceleration](#gpu-acceleration-vulkan--recommended). |
 | No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
 | Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 or later with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
