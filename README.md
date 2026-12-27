@@ -75,10 +75,10 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.4.0 on Ubuntu 26.04; for 1.4.1 only this config, transcription and the on-screen display were checked). The package is a ~530 MB download and uses ~1.1 GB on disk.
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.4.0 on Ubuntu 26.04; for 1.4.3 only transcription was checked). The package is a ~530 MB download and uses ~1.1 GB on disk.
 
 ```bash
-VERSION=1.4.1
+VERSION=1.4.3
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 sudo apt install /tmp/voxtype_latest.deb
@@ -244,7 +244,7 @@ voxtype info accel
 # Should show: State: gpu, Backend: vulkan
 ```
 
-**Changed in 1.4.0:** VoxType has a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. Compared with 1.2.2 on the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), it was about 20–30% slower on the GPU, but more than twice as fast on the CPU (~3.6s instead of ~7.8s) under sustained load. 1.4.1 performs the same as 1.4.0. On a cool laptop, CPU and GPU were about equally fast (~1.6s); the GPU pulls ahead once the CPU heats up. To go back to the previous engine, add this line to the existing `[whisper]` section of the config and restart VoxType:
+**Whisper is slower on Intel Iris Xe since 1.4.2:** VoxType 1.4.0 introduced a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. A [fix for Intel GPUs](https://github.com/peteonrails/voxasr/issues/1) in 1.4.2 made Whisper on this engine about half as fast. On the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), 1.4.3 takes ~5s, compared with ~2.4s on 1.4.1 and ~1.9s with the previous engine. If you use Whisper on an Intel GPU, switch to the previous engine: add this line to the existing `[whisper]` section of the config and restart VoxType. Only the Iris Xe has been tested.
 
 ```toml
 runtime = "legacy"   # undocumented option, may disappear
@@ -252,21 +252,19 @@ runtime = "legacy"   # undocumented option, may disappear
 
 ### Parakeet Ultra — faster and more accurate
 
-Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe with VoxType 1.4.1 it clearly beat Whisper:
+Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe it clearly beat Whisper (timings from VoxType 1.4.3, word errors from 1.4.1):
 
 | Model                      | Download | 4.8 s clip | 11 s clip | Word errors |
 | -------------------------- | -------- | ---------- | --------- | ----------- |
-| **Parakeet Ultra (Q8_0), `legacy` engine** | ~740 MB | — | ~0.6s | 3.9% |
-| Parakeet Ultra (Q8_0), new engine | ~740 MB | ~0.14s  | ~0.26s    | 3.4%, but drops short clips on Intel Iris Xe |
-| Whisper `small.en`         | ~466 MB  | ~1.5s      | ~1.6s     | 7.3%        |
-| Whisper `large-v3-turbo`   | ~1.6 GB  | —          | ~12s      | — (invented words, failed on one clip) |
+| **Parakeet Ultra (Q8_0)**  | ~740 MB  | ~0.2s      | ~0.4s     | 3.4%        |
+| Whisper `small.en`, `legacy` engine | ~466 MB | ~1.9s | ~2.1s    | 7.3%        |
+| Whisper `large-v3-turbo`   | ~1.6 GB  | —          | ~12s      | — (1.4.1; invented words, failed on one clip) |
 
 Word errors come from only 15 short clips of read English (LibriSpeech), so treat them as a rough guide. Parakeet Ultra detects the language automatically and supports 25 European languages, including English and German.
 
 ```bash
 # Download and switch to Parakeet Ultra
 voxtype setup --download --model parakeet-ultra-Q8_0.gguf --activate
-sed -i 's/^\[parakeet\]$/[parakeet]\nruntime = "legacy"/' ~/.config/voxtype/config.toml
 systemctl --user restart voxtype
 
 # Switch back to Whisper
@@ -274,7 +272,7 @@ voxtype config set engine whisper
 systemctl --user restart voxtype
 ```
 
-**Why `runtime = "legacy"`:** in VoxType 1.4.1, the new engine returns nothing for Parakeet recordings under about 1.3 seconds on the Intel Iris Xe GPU, so short dictations silently disappear. The older engine handles them correctly on the same GPU. Other GPUs have not been tested; the new engine works correctly on the CPU. The bug is reported as [peteonrails/voxtype#1275](https://github.com/peteonrails/voxtype/issues/1275). Once it is fixed, remove the line to get the faster engine back. The option is undocumented and may disappear in a later version.
+**Remove the old workaround:** VoxType 1.4.0 and 1.4.1 returned nothing for Parakeet recordings under about 1.3 seconds on Intel Iris Xe, so this guide recommended `runtime = "legacy"` under `[parakeet]`. This is [fixed since 1.4.2](https://github.com/peteonrails/voxasr/issues/1). After updating, delete that line from the `[parakeet]` section and restart VoxType to get the faster engine back.
 
 ### Whisper model trade-offs
 
@@ -309,9 +307,10 @@ systemctl --user restart voxtype
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
 | Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
-| Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on the new engine with an Intel GPU ([#1275](https://github.com/peteonrails/voxtype/issues/1275)). Set `runtime = "legacy"` as shown in [Parakeet Ultra](#parakeet-ultra--faster-and-more-accurate). |
+| Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on Intel GPUs in 1.4.0 and 1.4.1, [fixed in 1.4.2](https://github.com/peteonrails/voxasr/issues/1). [Update VoxType](#updating-voxtype). |
+| Whisper became slower after updating to 1.4.2 or later | Seen on an Intel Iris Xe GPU. Set `runtime = "legacy"` under `[whisper]`, see [GPU acceleration](#gpu-acceleration-vulkan--recommended). |
 | No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
-| Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
+| Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 or later with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
 ## Updating VoxType
 
@@ -323,7 +322,7 @@ voxtype --version
 
 # Set VERSION to the latest release from:
 # https://github.com/peteonrails/voxtype/releases
-VERSION=1.4.1
+VERSION=1.4.3
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 
