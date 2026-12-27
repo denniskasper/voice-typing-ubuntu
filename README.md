@@ -1,6 +1,6 @@
 # VoxType + ydotool — Voice Typing on Ubuntu
 
-Hold a key, speak, release — text appears at your cursor. Uses [VoxType](https://voxtype.io) for speech recognition (via Whisper) and [ydotool](https://github.com/ReimuNotMoe/ydotool) to type the result into any application.
+Hold a key, speak, release — text appears at your cursor. Uses [VoxType](https://voxtype.io) for speech recognition on your own computer and [ydotool](https://github.com/ReimuNotMoe/ydotool) to type the result into any application.
 
 ## Prerequisites
 
@@ -75,7 +75,7 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (the full setup was last tested with 1.4.0 on Ubuntu 26.04; for 1.4.3 only transcription was checked). The package is a ~530 MB download and uses ~1.1 GB on disk.
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (this guide was last tested with 1.4.3: in daily use on Ubuntu 26.04, and the setup commands in clean 24.04 and 26.04 containers, which cannot test the hotkey, microphone or typing). The package is a ~530 MB download and uses ~1.1 GB on disk.
 
 ```bash
 VERSION=1.4.3
@@ -84,13 +84,13 @@ curl -fL -o /tmp/voxtype_latest.deb \
 sudo apt install /tmp/voxtype_latest.deb
 ```
 
-### 5. Download the Whisper model
+### 5. Download the speech model
 
 ```bash
-voxtype setup --download --model small.en
+voxtype setup --download --model parakeet-ultra-Q8_0.gguf
 ```
 
-Available models: `tiny.en`, `base.en`, `small.en`, `medium.en`, `large-v3`, `large-v3-turbo`. Larger models are more accurate but slower and use more memory.
+This is Parakeet Ultra (~740 MB). It was faster and more accurate than Whisper in our [comparison](#speech-models) and supports 25 European languages. For other languages, use [Whisper](#using-whisper-instead).
 
 ### 6. Configure VoxType
 
@@ -99,6 +99,7 @@ mkdir -p ~/.config/voxtype
 
 cat > ~/.config/voxtype/config.toml << 'EOF'
 state_file = "auto"
+engine = "parakeet"
 
 [hotkey]
 # Key to hold for push-to-talk
@@ -112,10 +113,8 @@ device = "default"
 sample_rate = 16000
 max_duration_secs = 60
 
-[whisper]
-model = "small.en"
-language = "en"
-translate = false
+[parakeet]
+model = "parakeet-ultra-Q8_0.gguf"
 
 [output]
 mode = "type"
@@ -170,6 +169,8 @@ voxtype setup check
 ```
 
 Both services should show `active (running)`. The `ydotool type` command should type "hello world" at your cursor. `voxtype setup check` verifies groups, the output chain, the model and the daemon in one go and should end with `All checks passed!`.
+
+The first start can take up to about 20 seconds before VoxType is ready, because it prepares the model for your GPU. Later starts take about a second.
 
 ### 9. Enable GPU acceleration (recommended)
 
@@ -250,9 +251,9 @@ voxtype info accel
 runtime = "legacy"   # undocumented option, may disappear
 ```
 
-### Parakeet Ultra — faster and more accurate
+### Speech models
 
-Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe it clearly beat Whisper (timings from VoxType 1.4.3, word errors from 1.4.1):
+This guide uses Parakeet Ultra. On an i7-1370P / Iris Xe it clearly beat Whisper (timings from VoxType 1.4.3, word errors from 1.4.1):
 
 | Model                      | Download | 4.8 s clip | 11 s clip | Word errors |
 | -------------------------- | -------- | ---------- | --------- | ----------- |
@@ -262,19 +263,29 @@ Parakeet runs on the GPU in the standard build. On an i7-1370P / Iris Xe it clea
 
 Word errors come from only 15 short clips of read English (LibriSpeech), so treat them as a rough guide. Parakeet Ultra detects the language automatically and supports 25 European languages, including English and German.
 
+**Switching from Whisper:** if you set up VoxType with an earlier version of this guide, download Parakeet Ultra and make it the active model:
+
 ```bash
-# Download and switch to Parakeet Ultra
 voxtype setup --download --model parakeet-ultra-Q8_0.gguf --activate
 systemctl --user restart voxtype
+```
 
-# Switch back to Whisper
-voxtype config set engine whisper
-systemctl --user restart voxtype
+Once it works, you can delete the Whisper models (`ggml-*.bin`) you no longer need from `~/.local/share/voxtype/models/`. For example, `small.en` takes up 466 MB:
+
+```bash
+rm ~/.local/share/voxtype/models/ggml-small.en.bin
 ```
 
 **Remove the old workaround:** VoxType 1.4.0 and 1.4.1 returned nothing for Parakeet recordings under about 1.3 seconds on Intel Iris Xe, so this guide recommended `runtime = "legacy"` under `[parakeet]`. This is [fixed since 1.4.2](https://github.com/peteonrails/voxasr/issues/1). After updating, delete that line from the `[parakeet]` section and restart VoxType to get the faster engine back.
 
-### Whisper model trade-offs
+### Using Whisper instead
+
+Whisper supports more languages than Parakeet Ultra. Download a model and make it the active one:
+
+```bash
+voxtype setup --download --model small.en --activate
+systemctl --user restart voxtype
+```
 
 Timings measured on an Intel i7-1370P with an older VoxType version (only `small.en` was timed; other rows are general guidance):
 
@@ -282,16 +293,15 @@ Timings measured on an Intel i7-1370P with an older VoxType version (only `small
 | -------------- | ----------- | ----------- | ----------- | -------------- | ---------------------- |
 | tiny.en        | ~75 MB      | Low         | Fastest     | —              | Lower                  |
 | base.en        | ~142 MB     | Low         | Fast        | —              | Good                   |
-| **small.en**   | **~466 MB** | **~480 MB** | **~3.4s**   | **~1.0s**      | **Better (current)**   |
+| **small.en**   | **~466 MB** | **~480 MB** | **~3.4s**   | **~1.0s**      | **Better**             |
 | medium.en      | ~1.5 GB     | High        | Slow        | —              | High                   |
 | large-v3-turbo | ~1.6 GB     | High        | Slow        | —              | High (multilingual)    |
 | large-v3       | ~3.1 GB     | Very high   | Slowest     | —              | Highest (multilingual) |
 
-Change model in `~/.config/voxtype/config.toml` and download with:
+To use another model, run the same commands with its name from the table. The `.en` models only understand English. For other languages, use a multilingual model and set the language in the `[whisper]` section of the config, because the default is English:
 
-```bash
-voxtype setup --download --model <model-name>
-systemctl --user restart voxtype
+```toml
+language = "auto"   # or a language code such as "ja"
 ```
 
 ## Troubleshooting
@@ -302,7 +312,7 @@ systemctl --user restart voxtype
 | Permission denied on `/dev/uinput`       | Verify you're in the `input` group: `groups $USER`. Log out and back in after `usermod`.                                               |
 | VoxType not typing (but transcribing)    | ydotoold may not be running. Check with `systemctl --user status ydotool`                                                              |
 | Wrong microphone                         | List sources with `pactl list sources short` (`sudo apt install pulseaudio-utils`) and set `device` in `config.toml` to the source name                                     |
-| Transcription quality is poor            | Try [Parakeet Ultra](#parakeet-ultra--faster-and-more-accurate), or `model = "medium.en"` for a larger Whisper model (slower) |
+| Transcription quality is poor            | If you use Whisper, try [Parakeet Ultra](#speech-models) or a [larger Whisper model](#using-whisper-instead) (slower) |
 | GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
@@ -344,7 +354,7 @@ Your config (`~/.config/voxtype/config.toml`) and downloaded models (`~/.local/s
 
 ## Uninstall
 
-> **Note:** These steps have not been tested yet. Review before running.
+> **Note:** These steps have only been tested in Ubuntu 24.04 and 26.04 containers, not on a full desktop. Review before running.
 
 ```bash
 systemctl --user disable --now voxtype ydotool
