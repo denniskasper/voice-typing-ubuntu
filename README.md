@@ -16,6 +16,7 @@ Hold a key, speak, release — text appears at your cursor. Uses [VoxType](https
 **Ubuntu 26.04 or later:** the packaged version is current and includes the udev rule and the user service:
 
 ```bash
+sudo apt update
 sudo apt install ydotool
 systemctl --user enable ydotool
 ```
@@ -75,12 +76,13 @@ systemctl --user enable ydotool
 
 ### 4. Install VoxType
 
-Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (this guide was last tested with 1.4.3: in daily use on Ubuntu 26.04, and the setup commands in clean 24.04 and 26.04 containers, which cannot test the hotkey, microphone or typing). The package is a ~530 MB download and uses ~1.1 GB on disk.
+Set `VERSION` to the latest release from https://github.com/peteonrails/voxtype/releases (this guide was last tested with 2.0.0: dictation on an Ubuntu 26.04 laptop, and the setup commands in clean 24.04 and 26.04 containers, which cannot test the hotkey, microphone or typing). The package is a ~30 MB download and uses ~70 MB on disk.
 
 ```bash
-VERSION=1.4.3
+VERSION=2.0.0
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
+sudo apt update
 sudo apt install /tmp/voxtype_latest.deb
 ```
 
@@ -172,9 +174,16 @@ Both services should show `active (running)`. The `ydotool type` command should 
 
 The first start can take up to about 20 seconds before VoxType is ready, because it prepares the model for your GPU. Later starts take about a second.
 
-### 9. Enable GPU acceleration (recommended)
+### 9. Check GPU acceleration
 
-This speeds up transcription. See [GPU acceleration](#gpu-acceleration-vulkan--recommended) under Performance Optimization for the commands.
+VoxType uses the GPU automatically if it can. Check that it does:
+
+```bash
+voxtype info accel
+# Should show: State: gpu, Backend: vulkan
+```
+
+Right after a start it can show `Not determinable` for a few seconds. If it still does not show `gpu` after that, see [GPU acceleration](#gpu-acceleration-vulkan).
 
 ## Usage
 
@@ -227,41 +236,38 @@ systemctl --user restart ydotool
 
 ## Performance Optimization
 
-### GPU acceleration (Vulkan) — recommended
+### GPU acceleration (Vulkan)
 
-Runs inference on the GPU via Vulkan (tested on an Intel Iris Xe iGPU). This made the biggest difference — transcription dropped from ~3.4s to ~1.0s for the same audio on `small.en`.
+Since 2.0, VoxType is a single program that uses the GPU through Vulkan automatically and falls back to the CPU. The separate `voxtype setup gpu --enable` step from 1.x is no longer needed.
+
+If `voxtype info accel` does not show `State: gpu`, install the Vulkan packages (normally already present on Ubuntu desktop), make sure you are in the `render` group (step 2), and restart VoxType:
 
 ```bash
-sudo voxtype setup gpu --enable
+sudo apt install mesa-vulkan-drivers libvulkan1
 systemctl --user restart voxtype
 ```
 
-Requires `mesa-vulkan-drivers` and `libvulkan1` (pre-installed on Ubuntu 24.04).
-
-Verify it's active:
-
-```bash
-voxtype info accel
-# Should show: State: gpu, Backend: vulkan
-```
-
-**Whisper is slower on Intel Iris Xe since 1.4.2:** VoxType 1.4.0 introduced a new built-in speech engine that uses Vulkan automatically when it finds a GPU, even in the CPU build. A [fix for Intel GPUs](https://github.com/peteonrails/voxasr/issues/1) in 1.4.2 made Whisper on this engine about half as fast. On the i7-1370P / Iris Xe (`small.en`, 4.8 s clip), 1.4.3 takes ~5s, compared with ~2.4s on 1.4.1 and ~1.9s with the previous engine. If you use Whisper on an Intel GPU, switch to the previous engine: add this line to the existing `[whisper]` section of the config and restart VoxType. Only the Iris Xe has been tested. The slowdown is reported as [peteonrails/voxasr#2](https://github.com/peteonrails/voxasr/issues/2); once it is fixed, remove the line again.
+**Whisper on Intel graphics:** a [fix for Intel GPUs](https://github.com/peteonrails/voxasr/issues/1) in 1.4.2 made Whisper slower there ([voxasr#2](https://github.com/peteonrails/voxasr/issues/2)). On an i7-1370P / Iris Xe, Whisper `small.en` is now faster on the CPU. If you use Whisper on an Intel GPU, add this to the config and restart VoxType:
 
 ```toml
-runtime = "legacy"   # undocumented option, may disappear
+[inference]
+device = "cpu"
 ```
+
+This setting applies to all models, so remove it if you switch to Parakeet, which is much faster on the GPU. Only the Iris Xe has been tested.
 
 ### Speech models
 
-This guide uses Parakeet Ultra. On an i7-1370P / Iris Xe it clearly beat Whisper (timings from VoxType 1.4.3, word errors from 1.4.1):
+This guide uses Parakeet Ultra. On an i7-1370P / Iris Xe it clearly beat Whisper (timings from VoxType 2.0.0, word errors from 1.4.1):
 
 | Model                      | Download | 4.8 s clip | 11 s clip | Word errors |
 | -------------------------- | -------- | ---------- | --------- | ----------- |
 | **Parakeet Ultra (Q8_0)**  | ~740 MB  | ~0.2s      | ~0.4s     | 3.4%        |
-| Whisper `small.en`, `legacy` engine | ~466 MB | ~1.9s | ~2.1s    | 7.3%        |
+| Whisper `small.en`, CPU    | ~466 MB  | 1.6–5.0s   | 1.7–4.0s  | 7.3%        |
+| Whisper `small.en`, GPU    | ~466 MB  | 3.5–7.0s   | 3.6–6.2s  | 7.3%        |
 | Whisper `large-v3-turbo`   | ~1.6 GB  | —          | ~12s      | — (1.4.1; invented words, failed on one clip) |
 
-Word errors come from only 15 short clips of read English (LibriSpeech), so treat them as a rough guide. Parakeet Ultra detects the language automatically and supports 25 European languages, including English and German.
+The Whisper times vary a lot with how warm the laptop is. Word errors come from only 15 short clips of read English (LibriSpeech), so treat them as a rough guide. Parakeet Ultra detects the language automatically and supports 25 European languages, including English and German.
 
 **Switching from Whisper:** if you set up VoxType with an earlier version of this guide, download Parakeet Ultra and make it the active model:
 
@@ -276,7 +282,7 @@ Once it works, you can delete the Whisper models (`ggml-*.bin`) you no longer ne
 rm ~/.local/share/voxtype/models/ggml-small.en.bin
 ```
 
-**Remove the old workaround:** VoxType 1.4.0 and 1.4.1 returned nothing for Parakeet recordings under about 1.3 seconds on Intel Iris Xe, so this guide recommended `runtime = "legacy"` under `[parakeet]`. This is [fixed since 1.4.2](https://github.com/peteonrails/voxasr/issues/1). After updating, delete that line from the `[parakeet]` section and restart VoxType to get the faster engine back.
+**Remove the old workaround:** earlier versions of this guide recommended `runtime = "legacy"` for Parakeet or Whisper. VoxType 2.0 removed the old engine and ignores that line, so you can delete it from your config.
 
 ### Using Whisper instead
 
@@ -287,16 +293,16 @@ voxtype setup --download --model small.en --activate
 systemctl --user restart voxtype
 ```
 
-Timings measured on an Intel i7-1370P with an older VoxType version (only `small.en` was timed; other rows are general guidance):
+Size and accuracy of the most common models (general guidance; `small.en` is timed in the table above):
 
-| Model          | Size        | Memory      | Speed (CPU) | Speed (Vulkan) | Accuracy               |
-| -------------- | ----------- | ----------- | ----------- | -------------- | ---------------------- |
-| tiny.en        | ~75 MB      | Low         | Fastest     | —              | Lower                  |
-| base.en        | ~142 MB     | Low         | Fast        | —              | Good                   |
-| **small.en**   | **~466 MB** | **~480 MB** | **~3.4s**   | **~1.0s**      | **Better**             |
-| medium.en      | ~1.5 GB     | High        | Slow        | —              | High                   |
-| large-v3-turbo | ~1.6 GB     | High        | Slow        | —              | High (multilingual)    |
-| large-v3       | ~3.1 GB     | Very high   | Slowest     | —              | Highest (multilingual) |
+| Model          | Size    | Speed   | Accuracy               |
+| -------------- | ------- | ------- | ---------------------- |
+| tiny.en        | ~75 MB  | Fastest | Lower                  |
+| base.en        | ~142 MB | Fast    | Good                   |
+| **small.en**   | ~466 MB | Medium  | Better                 |
+| medium.en      | ~1.5 GB | Slow    | High                   |
+| large-v3-turbo | ~1.6 GB | Slow    | High (multilingual)    |
+| large-v3       | ~3.1 GB | Slowest | Highest (multilingual) |
 
 To use another model, run the same commands with its name from the table. The `.en` models only understand English. For other languages, use a multilingual model and set the language in the `[whisper]` section of the config, because the default is English:
 
@@ -313,12 +319,12 @@ language = "auto"   # or a language code such as "ja"
 | VoxType not typing (but transcribing)    | ydotoold may not be running. Check with `systemctl --user status ydotool`                                                              |
 | Wrong microphone                         | List sources with `pactl list sources short` (`sudo apt install pulseaudio-utils`) and set `device` in `config.toml` to the source name                                     |
 | Transcription quality is poor            | If you use Whisper, try [Parakeet Ultra](#speech-models) or a [larger Whisper model](#using-whisper-instead) (slower) |
-| GPU enabled but logs show `no GPU found` | Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
+| `voxtype info accel` does not show `State: gpu` | See [GPU acceleration](#gpu-acceleration-vulkan). Your user may not be in the `render` group. Check with `groups $USER`. Fix: `sudo usermod -aG render $USER`, then log out and back in. |
 | Hotkey stops working after re-plugging an external keyboard | VoxType did not pick the keyboard up again. Run `systemctl --user restart voxtype`. |
 | No on-screen display | Expected on GNOME since 1.4.1, see [Usage](#usage). On other desktops, if the log shows `OSD frontend: none`, VoxType started before the graphical session. Use the unit from step 7, then run `systemctl --user daemon-reload && systemctl --user reenable voxtype` and `systemctl --user restart voxtype`. |
 | Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
 | Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on Intel GPUs in 1.4.0 and 1.4.1, [fixed in 1.4.2](https://github.com/peteonrails/voxasr/issues/1). [Update VoxType](#updating-voxtype). |
-| Whisper became slower after updating to 1.4.2 or later | Seen on an Intel Iris Xe GPU ([voxasr#2](https://github.com/peteonrails/voxasr/issues/2)). Set `runtime = "legacy"` under `[whisper]`, see [GPU acceleration](#gpu-acceleration-vulkan--recommended). |
+| Whisper is slow on an Intel GPU | Known slowdown since 1.4.2 ([voxasr#2](https://github.com/peteonrails/voxasr/issues/2)), see [GPU acceleration](#gpu-acceleration-vulkan). |
 | No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
 | Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 or later with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
@@ -332,22 +338,20 @@ voxtype --version
 
 # Set VERSION to the latest release from:
 # https://github.com/peteonrails/voxtype/releases
-VERSION=1.4.3
+VERSION=2.0.0
 curl -fL -o /tmp/voxtype_latest.deb \
   "https://github.com/peteonrails/voxtype/releases/download/v${VERSION}/voxtype_${VERSION}-1_amd64.deb"
 
 # Stop, upgrade, restart
 systemctl --user stop voxtype
+sudo apt update
 sudo apt install /tmp/voxtype_latest.deb
 systemctl --user start voxtype
 
-# Re-enable GPU acceleration if needed
-sudo voxtype setup gpu --enable
-systemctl --user restart voxtype
-
-# Verify
+# Verify (wait a few seconds for the model to load)
 voxtype --version
 systemctl --user status voxtype
+voxtype info accel
 ```
 
 Your config (`~/.config/voxtype/config.toml`) and downloaded models (`~/.local/share/voxtype/models/`) are preserved across upgrades.
@@ -366,7 +370,7 @@ sudo rm -f /etc/udev/rules.d/80-uinput.rules
 sudo apt remove ydotool   # only if installed with apt (Ubuntu 26.04)
 sudo udevadm control --reload-rules
 rm -rf ~/.config/voxtype
-rm -rf ~/.local/share/voxtype
+rm -rf ~/.local/share/voxtype ~/.local/state/voxtype
 
 # Optional: leave the groups added during setup. Membership in `input` lets any
 # process you run read all keyboard input. Skip a group if something else needs it.
