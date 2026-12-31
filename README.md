@@ -227,6 +227,20 @@ sudo reboot
 
 These steps follow the VoxType manual and have not been tested as part of this guide.
 
+### Non-US keyboard layouts on GNOME (optional)
+
+ydotool always types as if you had a US keyboard. With another layout active, some characters come out wrong, for example Y and Z on a German layout. VoxType also skips ydotool for text with characters like `ä` or `é` and uses the clipboard instead.
+
+VoxType 1.4.2 and later can type through GNOME's remote desktop portal instead, which follows the active layout. Add this line to the existing `[output]` section of the config and restart VoxType. ydotool stays as a fallback:
+
+```toml
+driver_order = ["portal", "ydotool", "clipboard"]
+```
+
+GNOME asks for permission the first time you dictate. This option is new in this guide and only had a short test with VoxType 2.0.0 on Ubuntu 26.04.
+
+> **Characters can get lost:** characters that are not on the active layout disappear without a warning. On the plain US layout, "Grüße" becomes "Gre". This is reported as [peteonrails/voxtype#1320](https://github.com/peteonrails/voxtype/issues/1320). To dictate English and German without switching, add the layout **English (intl., with AltGr dead keys)** in **Settings > Keyboard > Input Sources**. Its normal keys match the US layout and it also has `ä`, `ö`, `ü`, `ß` and `€`.
+
 ### Restarting services
 
 ```bash
@@ -325,6 +339,7 @@ language = "auto"   # or a language code such as "ja"
 | Text appears slowly after transcription | Since 1.4.1, `type_delay_ms = 0` is raised to 10 on GNOME, which adds about 20 ms per character. Set `type_delay_ms = 1` to type faster (worked in a short test on Ubuntu 26.04), but see the next row. |
 | Short dictations do not appear, log shows `(0 chars)` | Known problem with Parakeet on Intel GPUs in 1.4.0 and 1.4.1, [fixed in 1.4.2](https://github.com/peteonrails/voxasr/issues/1). [Update VoxType](#updating-voxtype). |
 | Whisper is slow on an Intel GPU | Known slowdown since 1.4.2 ([voxasr#2](https://github.com/peteonrails/voxasr/issues/2)), see [GPU acceleration](#gpu-acceleration-vulkan). |
+| Wrong characters (e.g. Y and Z swapped) or missing umlauts | The keyboard layout does not match the typing method, see [Non-US keyboard layouts](#non-us-keyboard-layouts-on-gnome-optional). |
 | No space between two dictations | Add `append_text = " "` under `[output]` in the config and restart VoxType. |
 | Everything after the first capital letter is in UPPERCASE | GNOME missed the release of Shift. Use 1.4.1 or later with `type_delay_ms = 0`, or set `type_delay_ms = 10`. |
 
